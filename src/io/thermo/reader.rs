@@ -1126,11 +1126,31 @@ pub(crate) mod sealed {
                 _ => ScanPolarity::Unknown,
             };
             spec.description.ms_level = view.ms_level();
-            spec.description.signal_continuity = match view.mode() {
-                SpectrumMode::Centroid => SignalContinuity::Centroid,
-                SpectrumMode::Profile => SignalContinuity::Profile,
-                _ => SignalContinuity::Unknown,
+
+            // Determine signal continuity preferentially from the scan filter
+            // string. The `view.mode()` is controlled by the user-facing
+            // `centroid_spectra` flag and does NOT reflect the instrument's
+            // actual acquisition mode when `centroid_spectra` is changed.
+            // Thermo filter strings encode the real mode:
+            //   " + c " or " - c " = Centroid
+            //   " + p " or " - p " = Profile
+            let filter_str = view.filter_string().unwrap_or("");
+            let from_filter = if filter_str.contains(" + c")
+                || filter_str.contains(" - c")
+            {
+                Some(SignalContinuity::Centroid)
+            } else if filter_str.contains(" + p") || filter_str.contains(" - p") {
+                Some(SignalContinuity::Profile)
+            } else {
+                None
             };
+            spec.description.signal_continuity = from_filter.unwrap_or_else(|| {
+                match view.mode() {
+                    SpectrumMode::Centroid => SignalContinuity::Centroid,
+                    SpectrumMode::Profile => SignalContinuity::Profile,
+                    _ => SignalContinuity::Unknown,
+                }
+            });
 
             if let Some(vprec) = view.precursor() {
                 let mut prec = Precursor::default();
