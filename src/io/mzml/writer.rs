@@ -1190,9 +1190,34 @@ where
 
     fn write_data_processing(&mut self) -> WriterResult {
         let mut outer = bstart!("dataProcessingList");
-        let count = self.data_processings.len().to_string();
+        // The mzML schema requires a non-empty dataProcessingList and the
+        // spectrumList must reference one via defaultDataProcessingRef, otherwise
+        // strict parsers (e.g. MZmine's MSDK) reject the file. Synthesize a
+        // default entry when the source metadata carries no data processing.
+        let count = if self.data_processings.is_empty() {
+            1
+        } else {
+            self.data_processings.len()
+        }
+        .to_string();
         attrib!("count", count, outer);
         self.handle.write_event(Event::Start(outer.borrow()))?;
+        if self.data_processings.is_empty() {
+            let swref = self
+                .softwares
+                .first()
+                .map(|sw| sw.id.clone())
+                .unwrap_or_else(|| "mzdata".to_string());
+            let mut tag = bstart!("dataProcessing");
+            attrib!("id", "DP1", tag);
+            self.handle.write_event(Event::Start(tag.borrow()))?;
+            let mut mtag = bstart!("processingMethod");
+            attrib!("order", "0", mtag);
+            attrib!("softwareRef", swref, mtag);
+            self.handle.write_event(Event::Start(mtag.borrow()))?;
+            self.handle.write_event(Event::End(mtag.to_end()))?;
+            self.handle.write_event(Event::End(tag.to_end()))?;
+        }
         for dp in self.data_processings.iter() {
             let mut tag = bstart!("dataProcessing");
             attrib!("id", dp.id, tag);
@@ -1324,9 +1349,12 @@ where
         let mut list = bstart!("spectrumList");
         let count = self.spectrum_count.to_string();
         attrib!("count", count, list);
-        if let Some(dp) = self.data_processings.first() {
-            attrib!("defaultDataProcessingRef", dp.id, list);
-        }
+        let dp_ref = self
+            .data_processings
+            .first()
+            .map(|dp| dp.id.clone())
+            .unwrap_or_else(|| "DP1".to_string());
+        attrib!("defaultDataProcessingRef", dp_ref, list);
         self.handle.write_event(Event::Start(list))?;
         self.state = MzMLWriterState::SpectrumList;
         Ok(())
@@ -1371,9 +1399,12 @@ where
 
         let count = self.chromatogram_count.to_string();
         attrib!("count", count, list);
-        if let Some(dp) = self.data_processings.first() {
-            attrib!("defaultDataProcessingRef", dp.id, list);
-        }
+        let dp_ref = self
+            .data_processings
+            .first()
+            .map(|dp| dp.id.clone())
+            .unwrap_or_else(|| "DP1".to_string());
+        attrib!("defaultDataProcessingRef", dp_ref, list);
         self.handle.write_event(Event::Start(list))?;
         self.state = MzMLWriterState::ChromatogramList;
         Ok(())
